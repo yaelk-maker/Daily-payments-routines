@@ -34,6 +34,10 @@ volume, by an exact binomial test: amber below 2.3%, red below 0.13% (the
 one-sided equivalents of 2 and 3 standard deviations). SUB is compared with an
 expected rate that adjusts for yesterday's mix of recurring order numbers.
 Every flagged cell is listed in the banner at the top.
+
+Payment method mix: each method cell also shows the method's share of the row's
+completed orders yesterday ("mix") and over the previous 28 days ("avg", pooled
+over the period). The mix is shown for context and is not scored.
 """
 
 import json
@@ -117,6 +121,12 @@ def build_model(cells: dict) -> dict:
             return "ok"
         return status(tail_p(y[1], y[0], base, upper=upper))
 
+    def mix(period, seg, methods, prefix=""):
+        """Each method's share of the completed orders in the row (None when there are none)."""
+        ks = {code: get(period, seg, prefix + code)[1] for code, _ in methods}
+        total = sum(ks.values())
+        return {code: (k / total if total else None) for code, k in ks.items()}
+
     m = {"tiles": [], "buy": {}, "sub": {}, "flags": []}
 
     # headline tiles: BUY vs its 28-day rate, SUB vs the rate expected for yesterday's mix
@@ -138,11 +148,13 @@ def build_model(cells: dict) -> dict:
     # BUY by payment method + Forter blocks
     for seg, label in BUY_SEGMENTS:
         row = []
+        mix_y, mix_b = mix("Y", seg, METHODS), mix("B28", seg, METHODS)
         for code, name in METHODS:
             y = get("Y", seg, code)
             base = rate(get("B28", seg, code))
             st = score(y, base)
-            row.append(dict(v=rate(y), base=base, n=y[0], st=st))
+            row.append(dict(v=rate(y), base=base, n=y[0], st=st,
+                            mix=mix_y[code], mix_base=mix_b[code]))
             if st in ("amber", "red"):
                 m["flags"].append((st, f"BUY {label} {name.lower() if code == 'CC' else name} approval: "
                                        f"{rate(y)*100:.1f}% vs {base*100:.1f}% normal ({y[0]} orders)"))
@@ -158,11 +170,14 @@ def build_model(cells: dict) -> dict:
     # SUB by recurring order group x payment method
     for bucket, bname in SUB_BUCKETS:
         row = []
+        mix_y = mix("Y", "Sub", SUB_METHODS, prefix=f"{bucket}|")
+        mix_b = mix("B28", "Sub", SUB_METHODS, prefix=f"{bucket}|")
         for code, name in SUB_METHODS:
             y = get("Y", "Sub", f"{bucket}|{code}")
             base = rate(get("B28", "Sub", f"{bucket}|{code}"))
             st = score(y, base)
-            row.append(dict(v=rate(y), base=base, n=y[0], k=y[1], st=st))
+            row.append(dict(v=rate(y), base=base, n=y[0], k=y[1], st=st,
+                            mix=mix_y[code], mix_base=mix_b[code]))
             if st in ("amber", "red"):
                 m["flags"].append((st, f"SUB {bname}, {name.lower() if code == 'CC' else name}: "
                                        f"{rate(y)*100:.1f}% vs {base*100:.1f}% normal "
@@ -175,6 +190,13 @@ def build_model(cells: dict) -> dict:
 
 def _pct(v) -> str:
     return "n/a" if v is None else f"{v*100:.1f}%"
+
+
+def _mix(c) -> str:
+    """Share of completed orders: yesterday, and the 28-day average."""
+    def f(v):
+        return "n/a" if v is None else f"{v*100:.0f}%"
+    return f"mix {f(c['mix'])}  ·  avg {f(c['mix_base'])}"
 
 
 def generate_image(cells: dict, report_date: str, out_path: Path) -> None:
@@ -252,18 +274,24 @@ def generate_image(cells: dict, report_date: str, out_path: Path) -> None:
     header(y0, xs, cw, [name for _, name in METHODS] + ["Forter blocks"])
     y0 -= 0.6
     for label, row in m["buy"].items():
-        y0 -= 6.2
-        box(4, y0, lw_, 5.6, PINK_L, ec="none", r=0.6)
-        txt(4 + lw_ / 2, y0 + 2.8, label, ha="center", fontsize=10.5, fontweight="bold")
+        y0 -= 8.2
+        box(4, y0, lw_, 7.6, PINK_L, ec="none", r=0.6)
+        txt(4 + lw_ / 2, y0 + 3.8, label, ha="center", fontsize=10.5, fontweight="bold")
         for x, c in zip(xs[:4], row[:4]):
-            value = _pct(c["v"]) if c["n"] else "no orders"
-            cell(x, y0, cw, 5.6, value, f"normal {_pct(c['base'])}  ·  {c['n']}", c["st"])
+            box(x, y0, cw, 7.6, FILL[c["st"]], r=0.6)
+            txt(x + cw / 2, y0 + 5.4, _pct(c["v"]) if c["n"] else "no orders", ha="center", fontsize=11)
+            txt(x + cw / 2, y0 + 3.2, f"normal {_pct(c['base'])}  ·  {c['n']}",
+                ha="center", fontsize=8, color=NEU2)
+            txt(x + cw / 2, y0 + 1.3, _mix(c), ha="center", fontsize=8, color=NEU2)
         f = row[4]
-        cell(xs[4], y0, cw, 5.6, f"{f['count']}  ({_pct(f['v'])})",
+        cell(xs[4], y0, cw, 7.6, f"{f['count']}  ({_pct(f['v'])})",
              f"normal {_pct(f['base'])}", f["st"])
     y0 -= 3
     txt(4, y0, "Cells: approval on that method · normal = previous 28 days · orders yesterday. "
                "Tiles count each order once.", fontsize=8.5, color=NEU2, style="italic")
+    y0 -= 2.8
+    txt(4, y0, "mix = the method's share of completed orders in its row yesterday · "
+               "avg = its share over the previous 28 days.", fontsize=8.5, color=NEU2, style="italic")
     y0 -= 6.5
 
     # SUB by recurring order number, then by payment method
@@ -276,15 +304,16 @@ def generate_image(cells: dict, report_date: str, out_path: Path) -> None:
     header(y0, xs, pw, [name for _, name in SUB_METHODS])
     y0 -= 0.6
     for bname, row in m["sub"].items():
-        y0 -= 8.2
-        box(4, y0, lw_, 7.6, PINK_L, ec="none", r=0.6)
-        txt(4 + lw_ / 2, y0 + 3.8, bname, ha="center", fontsize=10, fontweight="bold")
+        y0 -= 10.0
+        box(4, y0, lw_, 9.4, PINK_L, ec="none", r=0.6)
+        txt(4 + lw_ / 2, y0 + 4.7, bname, ha="center", fontsize=10, fontweight="bold")
         for x, c in zip(xs, row):
-            box(x, y0, pw, 7.6, FILL[c["st"]], r=0.6)
-            txt(x + pw / 2, y0 + 5.4, _pct(c["v"]) if c["n"] else "no orders", ha="center", fontsize=11)
-            txt(x + pw / 2, y0 + 3.2, f"normal {_pct(c['base'])}", ha="center", fontsize=8, color=NEU2)
-            txt(x + pw / 2, y0 + 1.3, f"{c['n']:,} attempts  ·  {c['k']:,} completed",
+            box(x, y0, pw, 9.4, FILL[c["st"]], r=0.6)
+            txt(x + pw / 2, y0 + 7.2, _pct(c["v"]) if c["n"] else "no orders", ha="center", fontsize=11)
+            txt(x + pw / 2, y0 + 5.0, f"normal {_pct(c['base'])}", ha="center", fontsize=8, color=NEU2)
+            txt(x + pw / 2, y0 + 3.1, f"{c['n']:,} attempts  ·  {c['k']:,} completed",
                 ha="center", fontsize=8, color=NEU2)
+            txt(x + pw / 2, y0 + 1.2, _mix(c), ha="center", fontsize=8, color=NEU2)
     y0 -= 5
 
     # legend
@@ -301,6 +330,8 @@ def generate_image(cells: dict, report_date: str, out_path: Path) -> None:
     txt(4, y0 - 7, "Normal = previous 28 days. Colour only when a move is unlikely to be chance "
                    "at yesterday's volume (exact binomial test).", fontsize=8.5, color=NEU2, style="italic")
     ax.set_ylim(y0 - 10, 125)
+    # keep the vertical scale fixed however many rows and banner lines there are
+    fig.set_size_inches(8.5, 10.6 * (125 - (y0 - 10)) / 114.9)
 
     plt.savefig(out_path, dpi=170, bbox_inches="tight", facecolor=BG)
     plt.close(fig)

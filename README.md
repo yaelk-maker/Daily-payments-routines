@@ -17,8 +17,8 @@
 |---|---|
 | **Banner** | "All normal" in green, or one line per unusual cell (amber) or very unusual cell (red, listed first) |
 | **Headline tiles** | BUY Paid, BUY Unpaid, SUB first attempt: yesterday's success rate, its normal, the change in pp, and `attempts · completed` |
-| **BUY approval by payment method** | Paid and Unpaid × Card, Apple Pay, PayPal, AfterPay, plus Forter blocks. Each cell shows yesterday, its normal and yesterday's order count |
-| **SUB first attempt by recurring order and payment method** | Rows 1st recurring order, 2nd to 3rd, 4th+ × columns Card, Apple Pay, PayPal. Each cell shows yesterday, its normal, attempts and completed |
+| **BUY approval by payment method** | Paid and Unpaid × Card, Apple Pay, PayPal, AfterPay, plus Forter blocks. Each cell shows yesterday, its normal and yesterday's order count, and the method's mix (share of completed orders) yesterday and on average |
+| **SUB first attempt by recurring order and payment method** | Rows 1st recurring order, 2nd to 3rd, 4th+ × columns Card, Apple Pay, PayPal. Each cell shows yesterday, its normal, attempts and completed, and the method's mix yesterday and on average |
 
 Removed from the daily image by design: Last 7d / MTD / Prev month rows, SUB Blended (retries), and the per-processor view. Trend and retry recovery belong in a weekly review, and processor outages in an hourly alert.
 
@@ -35,6 +35,7 @@ Removed from the daily image by design: Last 7d / MTD / Prev month rows, SUB Ble
 | SUB first attempt | Attempt 1 of billing cycle 1: the regular monthly charge. Retries (attempts 2 to 6) and restarts after a failed month are excluded |
 | Forter blocks | Orders that never succeeded and had at least one attempt blocked by Forter's pre-auth check (Spreedly message "gateway transaction not attempted due to failed pre authorization fraud check.") |
 | Normal | The same metric over the 28 days before yesterday |
+| Mix / avg | A payment method's share of the completed orders in its row (BUY Paid, BUY Unpaid, or a SUB recurring-order group). `mix` is yesterday; `avg` is the share over the previous 28 days, pooled (28-day completed on the method ÷ 28-day completed on all methods). Shown for context, not scored |
 | Expected (SUB) | Σ yesterday's orders per recurring-order group × that group's 28-day rate, ÷ yesterday's orders. It adjusts for mix: 1st recurring orders approve at ~57%, 4th+ at ~82% |
 
 ## Scoring
